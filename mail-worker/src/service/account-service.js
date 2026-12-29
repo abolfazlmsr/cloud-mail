@@ -12,17 +12,18 @@ import turnstileService from './turnstile-service';
 import roleService from './role-service';
 import { t } from '../i18n/i18n';
 import verifyRecordService from './verify-record-service';
+import { randomPrefix } from '../utils/random-address';
 
 const accountService = {
 
-	async add(c, params, userId) {
+	async add(c, params, userId, internal = false) {
 
 		const { addEmailVerify , addEmail, manyEmail, addVerifyCount, minEmailPrefix, emailPrefixFilter } = await settingService.query(c);
 
 		let { email, token } = params;
 
 
-		if (!(addEmail === settingConst.addEmail.OPEN && manyEmail === settingConst.manyEmail.OPEN)) {
+		if (!internal && !(addEmail === settingConst.addEmail.OPEN && manyEmail === settingConst.manyEmail.OPEN)) {
 			throw new BizError(t('addAccountDisabled'));
 		}
 
@@ -83,12 +84,12 @@ const accountService = {
 
 		let addVerifyOpen = false
 
-		if (addEmailVerify === settingConst.addEmailVerify.OPEN) {
+		if (!internal && addEmailVerify === settingConst.addEmailVerify.OPEN) {
 			addVerifyOpen = true
 			await turnstileService.verify(c, token);
 		}
 
-		if (addEmailVerify === settingConst.addEmailVerify.COUNT) {
+		if (!internal && addEmailVerify === settingConst.addEmailVerify.COUNT) {
 			addVerifyOpen = await verifyRecordService.isOpenAddVerify(c, addVerifyCount);
 			if (addVerifyOpen) {
 				await turnstileService.verify(c,token)
@@ -104,6 +105,48 @@ const accountService = {
 		}
 
 		accountRow.addVerifyOpen = addVerifyOpen
+		return accountRow;
+	},
+
+	async addRandom(c, params = {}, userId, internal = false) {
+		const { minEmailPrefix } = await settingService.query(c);
+		const domains = (Array.isArray(c.env.domain) ? c.env.domain : JSON.parse(c.env.domain))
+			.map(domain => String(domain).replace(/^@/, '').toLowerCase());
+		const requested = String(params.domain || params.suffix || domains[0] || '')
+			.replace(/^@/, '').toLowerCase();
+		if (!domains.includes(requested)) {
+			throw new BizError(t('notExistDomain'));
+		}
+		const length = Math.max(12, Number(minEmailPrefix) || 0);
+		let lastError;
+		for (let attempt = 0; attempt < 20; attempt++) {
+			try {
+				return await this.add(c, {
+					email: `${randomPrefix(length)}@${requested}`,
+					token: params.token
+				}, userId, internal);
+			} catch (error) {
+				lastError = error;
+				if (![t('isRegAccount'), t('isDelAccount'), t('banEmailPrefix')].includes(error.message)) {
+					throw error;
+				}
+			}
+		}
+		throw lastError;
+	},
+
+	listByUser(c, userId, size = 30) {
+		return orm(c).select().from(account).where(
+			and(eq(account.userId, userId), eq(account.isDel, isDel.NORMAL))
+		).orderBy(desc(account.sort), asc(account.accountId)).limit(Math.min(100, Math.max(1, size))).all();
+	},
+
+	async deleteByEmail(c, emailAddress, userId) {
+		const accountRow = await this.selectByEmailIncludeDel(c, emailAddress);
+		if (!accountRow || accountRow.isDel !== isDel.NORMAL || accountRow.userId !== userId) {
+			throw new BizError(t('noUserAccount'));
+		}
+		await this.delete(c, { accountId: accountRow.accountId }, userId);
 		return accountRow;
 	},
 

@@ -101,6 +101,7 @@
         <el-button class="btn" type="primary" @click="submit" :loading="addLoading"
         >{{ $t('add') }}
         </el-button>
+        <el-button class="btn" @click="submitRandom" :loading="addLoading">{{ $t('randomAddress') }}</el-button>
       </div>
       <div
           ref="turnstileContainer"
@@ -131,6 +132,7 @@ import {computed, nextTick, reactive, ref, watch} from "vue";
 import {
   accountList,
   accountAdd,
+  accountAddRandom,
   accountDelete,
   accountSetName,
   accountSetAllReceive,
@@ -526,6 +528,34 @@ function submit() {
     addLoading.value = false
   })
 }
+
+function submitRandom() {
+  if (addLoading.value) return
+  if (!verifyToken && (settingStore.settings.addEmailVerify === 0 || (settingStore.settings.addEmailVerify === 2 && settingStore.settings.addVerifyOpen))) {
+    verifyShow.value = true
+    nextTick(() => {
+      if (!turnstileId && window.turnstile) {
+        try { turnstileId = window.turnstile.render('.add-email-turnstile') } catch { botJsError.value = true }
+      }
+    })
+    return
+  }
+  addLoading.value = true
+  accountAddRandom(addForm.suffix, verifyToken).then(account => {
+    accounts.push(account)
+    verifyToken = ''
+    settingStore.settings.addVerifyOpen = account.addVerifyOpen
+    verifyShow.value = false
+    showAdd.value = false
+    userStore.refreshUserInfo()
+    ElMessage({message: account.email, type: 'success', plain: true})
+  }).catch(() => {
+    verifyToken = ''
+  }).finally(() => {
+    addLoading.value = false
+  })
+}
+
 </script>
 <style>
 path[fill="#ffdda1"] {

@@ -582,6 +582,7 @@
         </template>
         <div class="forward-set-body">
           <el-input :placeholder="setting.tgBotToken || $t('tgBotToken')" v-model="tgBotToken" @keyup.enter="tgBotSave"></el-input>
+          <el-input :placeholder="setting.tgWebhookSecret || $t('tgWebhookSecret')" v-model="tgWebhookSecret" @keyup.enter="tgBotSave"></el-input>
           <el-input-tag tag-type="warning" :placeholder="$t('toBotTokenDesc')" v-model="tgChatId"
                         @add-tag="addChatTag"></el-input-tag>
           <el-input tag-type="warning" :placeholder="$t('customDomainDesc')" v-model="customDomain" @keyup.enter="tgBotSave"></el-input>
@@ -1057,6 +1058,7 @@ const tgChatId = ref([])
 const customDomain = ref('')
 const tgBotStatus = ref(0)
 const tgBotToken = ref('')
+const tgWebhookSecret = ref('')
 const forwardEmail = ref([])
 const forwardStatus = ref(0)
 const webhookUrl = ref('')
@@ -1222,6 +1224,7 @@ function closedSetBackground() {
 function openTgSetting() {
   tgBotStatus.value = setting.value.tgBotStatus
   tgBotToken.value = ''
+  tgWebhookSecret.value = ''
   customDomain.value = setting.value.customDomain
   tgMsgFrom.value = setting.value.tgMsgFrom
   tgMsgText.value = setting.value.tgMsgText
@@ -1387,6 +1390,7 @@ function tgBotSave() {
     tgMsgTo: tgMsgTo.value
   }
   if (tgBotToken.value) form.tgBotToken = tgBotToken.value
+  if (tgWebhookSecret.value) form.tgWebhookSecret = tgWebhookSecret.value
   editSetting(form)
 }
 
@@ -1682,6 +1686,7 @@ function change(e) {
   delete settingForm.s3AccessKey
   delete settingForm.s3SecretKey
   delete settingForm.tgBotToken
+  delete settingForm.tgWebhookSecret
   delete settingForm.resendTokens
   editSetting(settingForm, false)
 }

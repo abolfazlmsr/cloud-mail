@@ -1,6 +1,16 @@
 import app from '../hono/hono';
 import telegramService from '../service/telegram-service';
 
+app.post('/telegram/webhook', async (c) => {
+	const update = await c.req.json().catch(() => null);
+	const accepted = await telegramService.handleUpdate(
+		c,
+		update,
+		c.req.header('X-Telegram-Bot-Api-Secret-Token')
+	);
+	return c.json({ ok: accepted }, accepted ? 200 : 403);
+});
+
 app.get('/telegram/getEmail/:token', async (c) => {
 	const nonce = crypto.randomUUID();
 	const content = await telegramService.getEmailContent(c, c.req.param(), nonce);

@@ -23,3 +23,6 @@ export function accountSetAllReceive(accountId) {
 export function accountSetAsTop(accountId) {
     return http.put('/account/setAsTop', {accountId})
 }
+export function accountAddRandom(suffix, token) {
+    return http.post('/account/addRandom', {suffix, token})
+}

@@ -16,6 +16,15 @@ const dbInit = {
 		await this.v3_5DB(c);
 		await this.v3_6DB(c);
 		await this.v3_7DB(c);
+		await this.v3_8DB(c);
+	},
+
+	async v3_8DB(c) {
+		try {
+			await c.env.db.prepare(`ALTER TABLE setting ADD COLUMN tg_webhook_secret TEXT NOT NULL DEFAULT '';`).run();
+		} catch (error) {
+			this.handleMigrationError(error);
+		}
 	},
 
 	// 3.7 记录邮件移入回收站的时间，并初始化文件夹、回收站清理和文件夹权限。
@@ -440,6 +449,7 @@ const dbInit = {
 						background TEXT,
 						login_opacity INTEGER NOT NULL DEFAULT 0.90,
 						tg_bot_token TEXT NOT NULL DEFAULT '',
+						tg_webhook_secret TEXT NOT NULL DEFAULT '',
 						tg_chat_id TEXT NOT NULL DEFAULT '',
 						tg_bot_status INTEGER NOT NULL DEFAULT 1,
 						forward_email TEXT NOT NULL DEFAULT '',

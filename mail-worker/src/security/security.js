@@ -28,6 +28,7 @@ const requirePerms = [
 	'/account/list',
 	'/account/delete',
 	'/account/add',
+	'/account/addRandom',
 	'/folder/add',
 	'/my/delete',
 	'/analysis/echarts',
@@ -66,7 +67,7 @@ const requirePerms = [
 const premKey = {
 	'email:delete': ['/email/delete', '/email/trashDelete'],
 	'email:send': ['/email/send'],
-	'account:add': ['/account/add'],
+	'account:add': ['/account/add', '/account/addRandom'],
 	'folder:add': ['/folder/add'],
 	'account:query': ['/account/list'],
 	'account:delete': ['/account/delete'],
