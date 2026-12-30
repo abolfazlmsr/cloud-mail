@@ -12,6 +12,7 @@ import userContext from '../security/user-context';
 import domainUtils from '../utils/domain-uitls';
 import userService from './user-service';
 import { dbInit } from '../init/init';
+import imapBridgeService, { normalizeImapBridgeConfig } from './imap-bridge-service';
 
 const settingService = {
 
@@ -26,6 +27,7 @@ const settingService = {
 		settingRow.admin = cached?.admin;
 		await this.syncAdmin(c, settingRow);
 		await c.env.kv.put(KvConst.SETTING, JSON.stringify(settingRow));
+		await this.decryptSettingSecrets(c, settingRow);
 		return this.load(c, settingRow);
 	},
 
@@ -47,7 +49,17 @@ const settingService = {
 			await c.env.kv.put(KvConst.SETTING, JSON.stringify(setting));
 		}
 
+		await this.decryptSettingSecrets(c, setting);
 		return this.load(c, setting);
+	},
+
+	async decryptSettingSecrets(c, setting) {
+		if (setting.s3AccessKey) {
+			setting.s3AccessKey = await imapBridgeService.decryptSecret(c.env, setting.s3AccessKey);
+		}
+		if (setting.s3SecretKey) {
+			setting.s3SecretKey = await imapBridgeService.decryptSecret(c.env, setting.s3SecretKey);
+		}
 	},
 
 	async syncAdmin(c, setting) {
@@ -116,6 +128,7 @@ const settingService = {
 		settingRow.s3SecretKey = settingRow.s3SecretKey ? `${settingRow.s3SecretKey.slice(0, 12)}******` : null;
 		settingRow.tgBotToken = settingRow.tgBotToken ? `${settingRow.tgBotToken.slice(0, 20)}******` : null;
 		settingRow.tgWebhookSecret = settingRow.tgWebhookSecret ? '******' : null;
+		settingRow.imapBridgePassword = settingRow.imapBridgePassword ? '******' : null;
 		settingRow.hasR2 = !!c.env.r2
 		settingRow.hasCfEmail = !!c.env.email
 
@@ -167,6 +180,21 @@ const settingService = {
 			params.webhookUrl = domainUtils.toOssDomain(params.webhookUrl) || '';
 		}
 
+		for (const field of ['bucket', 'endpoint', 'region']) {
+			if (typeof params[field] === 'string') params[field] = params[field].trim();
+		}
+		for (const field of ['s3AccessKey', 's3SecretKey']) {
+			if (params[field] === undefined) continue;
+			const supplied = typeof params[field] === 'string' ? params[field].trim() : '';
+			if (supplied.includes('******')) {
+				delete params[field];
+			} else {
+				params[field] = supplied
+					? await imapBridgeService.encryptSecret(c.env, supplied)
+					: '';
+			}
+		}
+
 		params.resendTokens = JSON.stringify(resendTokens);
 
 		if (params.autoRefresh !== undefined) {
@@ -177,8 +205,76 @@ const settingService = {
 			params.loginVerifyCount = 1;
 		}
 
+		const imapFields = [
+			'imapBridgeStatus',
+			'imapBridgeHost',
+			'imapBridgePort',
+			'imapBridgeUsername',
+			'imapBridgePassword',
+			'imapBridgeMailbox'
+		];
+		if (imapFields.some(field => params[field] !== undefined)) {
+			const status = params.imapBridgeStatus ?? settingData.imapBridgeStatus ?? settingConst.imapBridgeStatus.CLOSE;
+			if (![settingConst.imapBridgeStatus.OPEN, settingConst.imapBridgeStatus.CLOSE].includes(status)) {
+				throw new BizError('Invalid IMAP bridge status');
+			}
+			const suppliedPassword = typeof params.imapBridgePassword === 'string'
+				? params.imapBridgePassword
+				: '';
+			const effectivePassword = suppliedPassword
+				|| await imapBridgeService.decryptPassword(c.env, settingData.imapBridgePassword);
+			const merged = {
+				host: params.imapBridgeHost ?? settingData.imapBridgeHost,
+				port: params.imapBridgePort ?? settingData.imapBridgePort ?? 993,
+				username: params.imapBridgeUsername ?? settingData.imapBridgeUsername,
+				password: effectivePassword,
+				mailbox: params.imapBridgeMailbox ?? settingData.imapBridgeMailbox ?? 'INBOX'
+			};
+			const hasConfig = Boolean(String(merged.host || '').trim() || String(merged.username || '').trim());
+			if (status === settingConst.imapBridgeStatus.OPEN || hasConfig) {
+				const normalized = normalizeImapBridgeConfig(merged, {
+					requirePassword: status === settingConst.imapBridgeStatus.OPEN
+				});
+				params.imapBridgeHost = normalized.host;
+				params.imapBridgePort = normalized.port;
+				params.imapBridgeUsername = normalized.username;
+				params.imapBridgeMailbox = normalized.mailbox;
+			}
+			params.imapBridgeStatus = status;
+			if (suppliedPassword) {
+				params.imapBridgePassword = await imapBridgeService.encryptPassword(c.env, suppliedPassword.trim());
+			} else {
+				delete params.imapBridgePassword;
+			}
+		}
+
 		await orm(c).update(setting).set({ ...params }).returning().get();
 		await this.refresh(c);
+	},
+
+	async testImapBridge(c, params = {}) {
+		const settingData = await this.query(c);
+		const suppliedPassword = typeof params.imapBridgePassword === 'string'
+			? params.imapBridgePassword
+			: '';
+		const password = suppliedPassword
+			|| await imapBridgeService.decryptPassword(c.env, settingData.imapBridgePassword);
+		const config = normalizeImapBridgeConfig({
+			host: params.imapBridgeHost ?? settingData.imapBridgeHost,
+			port: params.imapBridgePort ?? settingData.imapBridgePort ?? 993,
+			username: params.imapBridgeUsername ?? settingData.imapBridgeUsername,
+			password,
+			mailbox: params.imapBridgeMailbox ?? settingData.imapBridgeMailbox ?? 'INBOX'
+		});
+		try {
+			await imapBridgeService.test(config);
+		} catch (error) {
+			const detail = String(error?.message || error || 'unknown error')
+				.replace(/[\r\n]+/g, ' ')
+				.slice(0, 240);
+			throw new BizError(`IMAP bridge test failed: ${detail}`);
+		}
+		return true;
 	},
 
 	async deleteBackground(c) {

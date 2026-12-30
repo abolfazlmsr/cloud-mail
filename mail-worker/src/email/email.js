@@ -10,6 +10,7 @@ import userService from '../service/user-service';
 import telegramService from '../service/telegram-service';
 import aiService from '../service/ai-service';
 import webhookService from '../service/webhook-service';
+import imapBridgeService from '../service/imap-bridge-service';
 import { notifyMailWs } from '../websocket/notify';
 
 export async function email(message, env, ctx) {
@@ -34,7 +35,13 @@ export async function email(message, env, ctx) {
 			blackContent,
 			blackFrom,
 			aiCode,
-			aiCodeFilter
+			aiCodeFilter,
+			imapBridgeStatus,
+			imapBridgeHost,
+			imapBridgePort,
+			imapBridgeUsername,
+			imapBridgePassword,
+			imapBridgeMailbox
 		} = await settingService.query({ env });
 
 		if (receive === settingConst.receive.CLOSE) {
@@ -43,13 +50,23 @@ export async function email(message, env, ctx) {
 		}
 
 		const reader = message.raw.getReader();
-		let content = '';
+		const rawChunks = [];
+		let rawLength = 0;
 
 		while (true) {
 			const { done, value } = await reader.read();
 			if (done) break;
-			content += new TextDecoder().decode(value);
+			rawChunks.push(value);
+			rawLength += value.length;
 		}
+
+		const rawBytes = new Uint8Array(rawLength);
+		let rawOffset = 0;
+		for (const chunk of rawChunks) {
+			rawBytes.set(chunk, rawOffset);
+			rawOffset += chunk.length;
+		}
+		const content = new TextDecoder().decode(rawBytes);
 
 		const email = await PostalMime.parse(content);
 
@@ -132,6 +149,37 @@ export async function email(message, env, ctx) {
 
 		// 有账号才推个人收件箱；无人收件（无 account / userId=0）只推全部邮件。
 		notifyMailWs(env, ctx, emailRow);
+
+		if (
+			imapBridgeStatus === settingConst.imapBridgeStatus.OPEN
+			&& account
+			&& userRow?.email === env.admin
+		) {
+			const bridgeTask = (async () => {
+				try {
+					const config = await imapBridgeService.configFromSetting(env, {
+						imapBridgeHost,
+						imapBridgePort,
+						imapBridgeUsername,
+						imapBridgePassword,
+						imapBridgeMailbox
+					});
+					await imapBridgeService.append(config, rawBytes, message.to);
+				} catch (e) {
+					console.error({
+						operation: 'email.imapBridge',
+						emailId: emailRow.emailId,
+						recipient: message.to,
+						...errorDetails(e)
+					});
+				}
+			})();
+			if (ctx?.waitUntil) {
+				ctx.waitUntil(bridgeTask);
+			} else {
+				await bridgeTask;
+			}
+		}
 
 		if (ruleType === settingConst.ruleType.RULE) {
 			if (!emailService.matchForwardRule({

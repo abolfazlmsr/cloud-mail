@@ -8,6 +8,11 @@ app.put('/setting/set', async (c) => {
 	return c.json(result.ok());
 });
 
+app.post('/setting/imapBridgeTest', async (c) => {
+	await settingService.testImapBridge(c, await c.req.json());
+	return c.json(result.ok());
+});
+
 app.get('/setting/query', async (c) => {
 	const setting = await settingService.get(c);
 	return c.json(result.ok(setting));

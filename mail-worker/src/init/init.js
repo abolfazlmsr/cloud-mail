@@ -17,6 +17,25 @@ const dbInit = {
 		await this.v3_6DB(c);
 		await this.v3_7DB(c);
 		await this.v3_8DB(c);
+		await this.v3_9DB(c);
+	},
+
+	async v3_9DB(c) {
+		const columns = [
+			`ALTER TABLE setting ADD COLUMN imap_bridge_status INTEGER NOT NULL DEFAULT 1;`,
+			`ALTER TABLE setting ADD COLUMN imap_bridge_host TEXT NOT NULL DEFAULT '';`,
+			`ALTER TABLE setting ADD COLUMN imap_bridge_port INTEGER NOT NULL DEFAULT 993;`,
+			`ALTER TABLE setting ADD COLUMN imap_bridge_username TEXT NOT NULL DEFAULT '';`,
+			`ALTER TABLE setting ADD COLUMN imap_bridge_password TEXT NOT NULL DEFAULT '';`,
+			`ALTER TABLE setting ADD COLUMN imap_bridge_mailbox TEXT NOT NULL DEFAULT 'INBOX';`
+		];
+		for (const sql of columns) {
+			try {
+				await c.env.db.prepare(sql).run();
+			} catch (error) {
+				this.handleMigrationError(error);
+			}
+		}
 	},
 
 	async v3_8DB(c) {

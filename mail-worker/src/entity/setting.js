@@ -71,6 +71,12 @@ export const setting = sqliteTable('setting', {
 	webhookUrl: text('webhook_url').default('').notNull(),
 	webhookStatus: integer('webhook_status').default(1).notNull(),
 	webhookRetry: integer('webhook_retry').default(0).notNull(),
-	webhookSecret: text('webhook_secret').default('').notNull()
+	webhookSecret: text('webhook_secret').default('').notNull(),
+	imapBridgeStatus: integer('imap_bridge_status').default(1).notNull(),
+	imapBridgeHost: text('imap_bridge_host').default('').notNull(),
+	imapBridgePort: integer('imap_bridge_port').default(993).notNull(),
+	imapBridgeUsername: text('imap_bridge_username').default('').notNull(),
+	imapBridgePassword: text('imap_bridge_password').default('').notNull(),
+	imapBridgeMailbox: text('imap_bridge_mailbox').default('INBOX').notNull()
 });
 export default setting

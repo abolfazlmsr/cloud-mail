@@ -251,6 +251,15 @@
                 </div>
               </div>
               <div class="setting-item">
+                <div><span>{{ $t('imapBridge') }}</span></div>
+                <div class="forward">
+                  <span>{{ setting.imapBridgeStatus === 0 ? $t('enabled') : $t('disabled') }}</span>
+                  <el-button class="opt-button" size="small" type="primary" @click="openImapBridgeSetting">
+                    <Icon icon="fluent:settings-48-regular" width="18" height="18"/>
+                  </el-button>
+                </div>
+              </div>
+              <div class="setting-item">
                 <div><span>{{ $t('forwardingRules') }}</span></div>
                 <div class="forward">
                   <span>{{ setting.ruleType === 0 ? $t('forwardAll') : $t('rules') }}</span>
@@ -699,6 +708,47 @@ Authorization: &lt;secret&gt;</pre>
         </template>
       </el-dialog>
       <el-dialog
+          v-model="imapBridgeShow"
+          class="forward-dialog"
+      >
+        <template #header>
+          <div class="forward-head">
+            <span class="forward-set-title">{{ $t('imapBridge') }}</span>
+            <el-tooltip effect="dark" :content="$t('imapBridgeDesc')">
+              <Icon class="warning" icon="fe:warning" width="18" height="18"/>
+            </el-tooltip>
+          </div>
+        </template>
+        <div class="forward-set-body">
+          <el-input :placeholder="$t('imapHost')" v-model="imapBridgeHost" @keyup.enter="imapBridgeSave"></el-input>
+          <el-input-number v-model="imapBridgePort" :min="993" :max="993" controls-position="right" style="width: 100%"/>
+          <el-input :placeholder="$t('imapUsername')" v-model="imapBridgeUsername" @keyup.enter="imapBridgeSave"></el-input>
+          <el-input
+              :placeholder="setting.imapBridgePassword ? $t('imapAppPasswordKeep') : $t('imapAppPassword')"
+              v-model="imapBridgePassword"
+              type="password"
+              show-password
+              autocomplete="new-password"
+              @keyup.enter="imapBridgeSave"
+          ></el-input>
+          <el-input :placeholder="$t('imapMailbox')" v-model="imapBridgeMailbox" @keyup.enter="imapBridgeSave"></el-input>
+        </div>
+        <template #footer>
+          <div class="dialog-footer">
+            <el-switch v-model="imapBridgeStatus" :active-value="0" :inactive-value="1" :active-text="$t('enable')"
+                       :inactive-text="$t('disable')"/>
+            <div>
+              <el-button :loading="imapBridgeTestLoading" @click="imapBridgeTestConnection">
+                {{ $t('testConnection') }}
+              </el-button>
+              <el-button :loading="settingLoading" type="primary" @click="imapBridgeSave">
+                {{ $t('save') }}
+              </el-button>
+            </div>
+          </div>
+        </template>
+      </el-dialog>
+      <el-dialog
           v-model="forwardRulesShow"
           class="forward-dialog"
       >
@@ -928,7 +978,7 @@ Authorization: &lt;secret&gt;</pre>
 
 <script setup>
 import {computed, defineOptions, nextTick, reactive, ref} from "vue";
-import {deleteBackground, setBackground, setBlackList, settingQuery, settingSet} from "@/request/setting.js";
+import {deleteBackground, imapBridgeTest, setBackground, setBlackList, settingQuery, settingSet} from "@/request/setting.js";
 import {useSettingStore} from "@/store/setting.js";
 import {useUiStore} from "@/store/ui.js";
 import {useUserStore} from "@/store/user.js";
@@ -973,6 +1023,7 @@ const tgSettingShow = ref(false)
 const noticePopupShow = ref(false)
 const thirdEmailShow = ref(false)
 const webhookShow = ref(false)
+const imapBridgeShow = ref(false)
 const forwardRulesShow = ref(false)
 const emailPrefixShow = ref(false)
 const showResendList = ref(false)
@@ -1065,6 +1116,13 @@ const webhookUrl = ref('')
 const webhookStatus = ref(1)
 const webhookRetry = ref(0)
 const webhookSecret = ref('')
+const imapBridgeStatus = ref(1)
+const imapBridgeHost = ref('')
+const imapBridgePort = ref(993)
+const imapBridgeUsername = ref('')
+const imapBridgePassword = ref('')
+const imapBridgeMailbox = ref('INBOX')
+const imapBridgeTestLoading = ref(false)
 const webhookFormatShow = ref(false)
 const webhookPayloadExample = `{
   "emailId": 1,
@@ -1285,6 +1343,17 @@ function openWebhookSetting() {
   webhookShow.value = true
 }
 
+function openImapBridgeSetting() {
+  const domain = setting.value.domainList?.[0]?.replace(/^@/, '') || ''
+  imapBridgeStatus.value = setting.value.imapBridgeStatus ?? 1
+  imapBridgeHost.value = setting.value.imapBridgeHost || (domain ? `imap.${domain}` : '')
+  imapBridgePort.value = setting.value.imapBridgePort || 993
+  imapBridgeUsername.value = setting.value.imapBridgeUsername || setting.value.admin || ''
+  imapBridgePassword.value = ''
+  imapBridgeMailbox.value = setting.value.imapBridgeMailbox || 'INBOX'
+  imapBridgeShow.value = true
+}
+
 function openEmailPrefix() {
   emailPrefixShow.value = true
 }
@@ -1425,6 +1494,35 @@ function webhookSave() {
   editSetting(form)
 }
 
+
+function imapBridgeForm() {
+  return {
+    imapBridgeStatus: imapBridgeStatus.value,
+    imapBridgeHost: imapBridgeHost.value.trim(),
+    imapBridgePort: Number(imapBridgePort.value || 993),
+    imapBridgeUsername: imapBridgeUsername.value.trim(),
+    imapBridgePassword: imapBridgePassword.value.trim(),
+    imapBridgeMailbox: imapBridgeMailbox.value.trim() || 'INBOX'
+  }
+}
+
+function imapBridgeSave() {
+  editSetting(imapBridgeForm())
+}
+
+function imapBridgeTestConnection() {
+  if (imapBridgeTestLoading.value) return
+  imapBridgeTestLoading.value = true
+  imapBridgeTest(imapBridgeForm()).then(() => {
+    ElMessage({
+      message: t('imapTestSuccess'),
+      type: 'success',
+      plain: true
+    })
+  }).finally(() => {
+    imapBridgeTestLoading.value = false
+  })
+}
 
 function ruleEmailSave() {
   const form = {
@@ -1731,6 +1829,8 @@ function editSetting(settingForm, refreshStatus = true) {
     tgSettingShow.value = false
     thirdEmailShow.value = false
     webhookShow.value = false
+    imapBridgeShow.value = false
+    imapBridgePassword.value = ''
     forwardRulesShow.value = false
     addVerifyCountShow.value = false
     regVerifyCountShow.value = false

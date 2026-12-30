@@ -2,6 +2,7 @@ import s3Service from './s3-service';
 import settingService from './setting-service';
 import kvObjService from './kv-obj-service';
 import { publicFileHeaders } from '../utils/att-headers';
+import { isObjectNotFound } from '../utils/storage-errors';
 
 const r2Service = {
 
@@ -53,7 +54,13 @@ const r2Service = {
 		}
 
 		if (storageType === 'S3') {
-			return await s3Service.getObj(c, key);
+			try {
+				return await s3Service.getObj(c, key);
+			} catch (error) {
+				if (!isObjectNotFound(error)) throw error;
+				// Attachments stored before S3 was configured remain readable from KV.
+				return await kvObjService.getObj(c, key);
+			}
 		}
 	},
 
@@ -83,14 +90,17 @@ const r2Service = {
 			}
 
 			if (storageType === 'S3') {
-				return await s3Service.getObj(c, key);
+				try {
+					return await s3Service.getObj(c, key);
+				} catch (error) {
+					if (!isObjectNotFound(error)) throw error;
+					return await kvObjService.getObj(c, key);
+				}
 			}
 
 			return null;
 		} catch (e) {
-			const status = e?.$metadata?.httpStatusCode;
-			const code = e?.name || e?.Code || e?.code;
-			if (status === 404 || code === 'NoSuchKey' || code === 'NotFound') {
+			if (isObjectNotFound(e)) {
 				return null;
 			}
 			throw e;
@@ -110,7 +120,10 @@ const r2Service = {
 		}
 
 		if (storageType === 'S3'){
-			await s3Service.deleteObj(c, key);
+			await Promise.all([
+				s3Service.deleteObj(c, key),
+				kvObjService.deleteObj(c, key)
+			]);
 		}
 
 	}

@@ -4,6 +4,10 @@ export function settingSet(setting) {
     return http.put('/setting/set', setting)
 }
 
+export function imapBridgeTest(setting) {
+    return http.post('/setting/imapBridgeTest', setting)
+}
+
 export function settingQuery() {
     return http.get('/setting/query')
 }
